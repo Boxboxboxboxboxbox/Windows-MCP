@@ -57,12 +57,57 @@ class ControlConfig:
 
 
 @dataclass
+class CaptureConfig:
+    # Default capture rectangle [left, top, right, bottom] in virtual-desktop
+    # pixels. None captures the whole desktop when the call passes no region.
+    region: list[int] | None = None
+    # Default zero-based active display indices. None keeps all displays.
+    display: list[int] | None = None
+
+
+@dataclass
 class WindowsMCPConfig:
     server: ServerConfig = field(default_factory=ServerConfig)
     security: SecurityConfig = field(default_factory=SecurityConfig)
     tools: ToolsConfig = field(default_factory=ToolsConfig)
     control: ControlConfig = field(default_factory=ControlConfig)
+    capture: CaptureConfig = field(default_factory=CaptureConfig)
     source_path: Path | None = None
+
+
+# Defaults from the loaded config, used by Screenshot, Snapshot and Batch when a
+# call does not pass its own display or region.
+_capture_defaults = CaptureConfig()
+
+
+def set_capture_defaults(cfg: CaptureConfig | None) -> None:
+    """Set the capture defaults used by the desktop capture tools."""
+    global _capture_defaults
+    _capture_defaults = cfg if cfg is not None else CaptureConfig()
+
+
+def get_capture_defaults() -> CaptureConfig:
+    """Return the capture defaults currently in effect."""
+    return _capture_defaults
+
+
+def resolve_capture_target(
+    display: list[int] | None, region: list[int] | None
+) -> tuple[list[int] | None, list[int] | None]:
+    """Apply config capture defaults only where the call passed neither value.
+
+    An explicit region wins over an explicit display. An explicit display keeps
+    the call scoped to that display, so the configured region is not added.
+    """
+    if region is not None:
+        return display, region
+    if display is not None:
+        return display, None
+    defaults = get_capture_defaults()
+    return (
+        list(defaults.display) if defaults.display is not None else None,
+        list(defaults.region) if defaults.region is not None else None,
+    )
 
 
 CONFIG_DIR = Path("~/.windows-mcp").expanduser()
@@ -134,6 +179,42 @@ def validate_idle_timeout(raw: object) -> float:
     return value
 
 
+def validate_capture_region(raw: object) -> list[int]:
+    """Validate capture.region: four integers with right > left and bottom > top."""
+    if not isinstance(raw, list) or len(raw) != 4:
+        raise ValueError("capture.region must be an array of 4 integers [left, top, right, bottom]")
+    values: list[int] = []
+    for item in raw:
+        if isinstance(item, bool) or not isinstance(item, int):
+            raise ValueError("capture.region must contain only integers [left, top, right, bottom]")
+        values.append(item)
+    left, top, right, bottom = values
+    if right <= left or bottom <= top:
+        raise ValueError("capture.region must satisfy right > left and bottom > top")
+    return values
+
+
+def validate_capture_display(raw: object) -> list[int]:
+    """Validate capture.display: an integer or an array of zero-based display indices."""
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        values = [raw]
+    elif isinstance(raw, list):
+        values = raw
+    else:
+        raise ValueError(
+            "capture.display must be an array of zero-based active display indices, for example [0]"
+        )
+    result: list[int] = []
+    for value in values:
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise ValueError("capture.display must contain only zero-based active display indices")
+        if value not in result:
+            result.append(value)
+    if not result:
+        raise ValueError("capture.display must contain at least one display index")
+    return result
+
+
 def load_config(path: Path | None) -> WindowsMCPConfig:
     """Load and validate TOML config file. Returns defaults when path is None."""
     cfg = WindowsMCPConfig()
@@ -150,6 +231,7 @@ def load_config(path: Path | None) -> WindowsMCPConfig:
     security = data.get("security", {})
     tools = data.get("tools", {})
     control = data.get("control", {})
+    capture = data.get("capture", {})
 
     _VALID_TRANSPORTS = {"stdio", "sse", "streamable-http"}
     if "transport" in server:
@@ -226,6 +308,11 @@ def load_config(path: Path | None) -> WindowsMCPConfig:
             if not 40 <= value <= 2000:
                 raise ValueError(f"control.{key} must be between 40 and 2000")
             setattr(cfg.control, key, value)
+
+    if "region" in capture:
+        cfg.capture.region = validate_capture_region(capture["region"])
+    if "display" in capture:
+        cfg.capture.display = validate_capture_display(capture["display"])
 
     cfg.source_path = path
     return cfg
@@ -305,5 +392,16 @@ def write_config(cfg: WindowsMCPConfig, path: Path) -> None:
         control_lines.append(f"idle_timeout_seconds = {ctrl.idle_timeout_seconds}")
     if control_lines:
         lines += ["[control]", *control_lines, ""]
+
+    cap, default_cap = cfg.capture, CaptureConfig()
+    capture_lines: list[str] = []
+    if cap.region is not None and cap.region != default_cap.region:
+        items = ", ".join(str(v) for v in cap.region)
+        capture_lines.append(f"region = [{items}]")
+    if cap.display is not None and cap.display != default_cap.display:
+        items = ", ".join(str(v) for v in cap.display)
+        capture_lines.append(f"display = [{items}]")
+    if capture_lines:
+        lines += ["[capture]", *capture_lines, ""]
 
     path.write_text("\n".join(lines), encoding="utf-8")

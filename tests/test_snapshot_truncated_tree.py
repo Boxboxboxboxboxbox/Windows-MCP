@@ -119,7 +119,7 @@ def desktop(monkeypatch: pytest.MonkeyPatch) -> Iterator[Desktop]:
 
 def snapshot_ui_tree() -> list[str]:
     """Run the Snapshot tool and return the lines of its UI Tree section."""
-    text = asyncio.run(main_module.state_tool())[0]
+    text = asyncio.run(main_module.state_tool(use_ui_tree=True))[0]
     lines = text.splitlines()
     start = next(index for index, line in enumerate(lines) if line.strip() == "UI Tree:")
     return lines[start:]

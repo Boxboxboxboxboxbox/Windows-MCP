@@ -8,6 +8,7 @@ from windows_mcp.desktop.utils import as_int_list as _as_int_list
 from windows_mcp.infrastructure import with_analytics
 from fastmcp import Context
 
+from windows_mcp.infrastructure.config import resolve_capture_target
 from windows_mcp.tools._snapshot_helpers import (
     _as_region,
     capture_desktop_state,
@@ -26,7 +27,7 @@ def register(mcp, *, get_desktop, get_analytics):
     global state_tool, screenshot_tool
     @mcp.tool(
         name='Snapshot',
-        description="Take a screenshot and inspect the screen. Keywords: screenshot, screen capture, see screen, observe, look, inspect, UI elements, what's on screen. Captures complete desktop state including: system language, focused/opened windows, interactive elements (buttons, text fields, links, menus with coordinates), and scrollable areas. Set use_vision=True to include screenshot with cursor highlight. Set use_annotation=False to get a clean screenshot without bounding box overlays on UI elements (default: True, draws colored rectangles around detected elements). Set use_ui_tree=False for a faster screenshot-only snapshot when you do not need interactive or scrollable element extraction. Set width_reference_line/height_reference_line to overlay a grid for better spatial reasoning (make sure vision is enabled to use it). Set use_dom=True for browser content to get web page elements instead of browser UI. Set display=[0] or display=[0,1] using zero-based active Windows display indices; omit it to keep the default full-desktop behavior. Set region=[left, top, right, bottom] in virtual-desktop pixel coordinates to capture and inspect only that rectangle instead of the whole screen/display — useful when you already know which area matters and want to save tokens; region takes precedence over display when both are given, and an invalid or out-of-bounds region raises an error rather than silently capturing something else. Set save_path to an absolute file path (or an existing directory for a timestamped name) to also write the returned screenshot as a PNG file; this turns on use_vision and the saved path is reported in the response. Existing files are never overwritten. Use Screenshot instead when visual context is enough; it is much faster.",
+        description="Take a screenshot and inspect the screen. Keywords: screenshot, screen capture, see screen, observe, look, inspect, UI elements, what's on screen. Fast by default: use_ui_tree defaults to False, so the UI tree walk is skipped and only the screenshot, windows summary and desktop metadata are returned. Set use_ui_tree=True when you need interactive elements (buttons, text fields, links, menus with coordinates) and scrollable areas to target with label=<id>; this is slower. Set use_vision=True to include screenshot with cursor highlight. Set use_annotation=False to get a clean screenshot without bounding box overlays on UI elements (default: True, draws colored rectangles around detected elements). Set width_reference_line/height_reference_line to overlay a grid for better spatial reasoning (make sure vision is enabled to use it). Set use_dom=True for browser content to get web page elements instead of browser UI (requires use_ui_tree=True). Set display=[0] or display=[0,1] using zero-based active Windows display indices; omit it to use the configured default capture display, or the full desktop if none is configured. Set region=[left, top, right, bottom] in virtual-desktop pixel coordinates to capture and inspect only that rectangle instead of the whole screen/display; omit it to use the configured default capture region when the call passes no display. region takes precedence over display when both are given, and an invalid or out-of-bounds region raises an error rather than silently capturing something else. Set save_path to an absolute file path (or an existing directory for a timestamped name) to also write the returned screenshot as a PNG file; this turns on use_vision and the saved path is reported in the response. Existing files are never overwritten. Use Screenshot instead when visual context is enough; it is much faster.",
         annotations=ToolAnnotations(
             title="Snapshot",
             readOnlyHint=True,
@@ -44,7 +45,7 @@ def register(mcp, *, get_desktop, get_analytics):
         use_vision: bool | str = False,
         use_dom: bool | str = False,
         use_annotation: bool | str = True,
-        use_ui_tree: bool | str = True,
+        use_ui_tree: bool | str = False,
         width_reference_line: int | None = None,
         height_reference_line: int | None = None,
         display: list[int] | str | None = None,
@@ -53,6 +54,9 @@ def register(mcp, *, get_desktop, get_analytics):
         ctx: Context = None,
     ):
         try:
+            resolved_display, resolved_region = resolve_capture_target(
+                _as_int_list(display, "display"), _as_region(region)
+            )
             capture_result = capture_desktop_state(
                 get_desktop(),
                 use_vision=_as_bool(use_vision, "use_vision") or bool(save_path),
@@ -61,8 +65,8 @@ def register(mcp, *, get_desktop, get_analytics):
                 use_ui_tree=_as_bool(use_ui_tree, "use_ui_tree"),
                 width_reference_line=width_reference_line,
                 height_reference_line=height_reference_line,
-                display=_as_int_list(display, "display"),
-                region=_as_region(region),
+                display=resolved_display,
+                region=resolved_region,
                 tool_name="Snapshot tool",
             )
         except Exception as e:
@@ -89,7 +93,7 @@ def register(mcp, *, get_desktop, get_analytics):
 
     @mcp.tool(
         name='Screenshot',
-        description="Captures a fast screenshot-first desktop snapshot with cursor position, desktop/window summaries, and an image. This path skips UI tree extraction for speed. Use Snapshot when you need interactive element ids, scrollable regions, or browser DOM extraction. Set display=[0] or display=[0,1] using zero-based active Windows display indices to capture only those monitors. Set region=[left, top, right, bottom] in virtual-desktop pixel coordinates to capture only that rectangle instead of the whole screen/display — useful when you already know which area matters and want to save tokens; region takes precedence over display when both are given, and an invalid or out-of-bounds region raises an error rather than silently capturing something else. Set save_path to an absolute file path (or an existing directory for a timestamped name) to also write the returned image as a PNG file (same pixels as the returned image); the saved path is reported in the response and existing files are never overwritten. Note: the returned image may be downscaled for efficiency, and it starts at the top-left corner of the captured area, not necessarily at screen (0, 0). To get the screen coordinates for mouse actions (Click, Move, etc.), multiply image coordinates by the ratio of original size to displayed size, then add the screen coordinate of image pixel (0, 0) when the response gives one.",
+        description="Captures a fast screenshot-first desktop snapshot with cursor position, desktop/window summaries, and an image. This path skips UI tree extraction for speed. Use Snapshot when you need interactive element ids, scrollable regions, or browser DOM extraction. Set display=[0] or display=[0,1] using zero-based active Windows display indices to capture only those monitors. Set region=[left, top, right, bottom] in virtual-desktop pixel coordinates to capture only that rectangle instead of the whole screen/display — useful when you already know which area matters and want to save tokens; region takes precedence over display when both are given, and an invalid or out-of-bounds region raises an error rather than silently capturing something else. Set display and region the same way as Snapshot: omit both to use the configured default capture display/region, or the full desktop if none is configured. Set save_path to an absolute file path (or an existing directory for a timestamped name) to also write the returned image as a PNG file (same pixels as the returned image); the saved path is reported in the response and existing files are never overwritten. Note: the returned image may be downscaled for efficiency, and it starts at the top-left corner of the captured area, not necessarily at screen (0, 0). To get the screen coordinates for mouse actions (Click, Move, etc.), multiply image coordinates by the ratio of original size to displayed size, then add the screen coordinate of image pixel (0, 0) when the response gives one.",
         annotations=ToolAnnotations(
             title="Screenshot",
             readOnlyHint=True,
@@ -109,6 +113,9 @@ def register(mcp, *, get_desktop, get_analytics):
         ctx: Context = None,
     ):
         try:
+            resolved_display, resolved_region = resolve_capture_target(
+                _as_int_list(display, "display"), _as_region(region)
+            )
             capture_result = capture_desktop_state(
                 get_desktop(),
                 use_vision=True,
@@ -117,8 +124,8 @@ def register(mcp, *, get_desktop, get_analytics):
                 use_ui_tree=False,
                 width_reference_line=width_reference_line,
                 height_reference_line=height_reference_line,
-                display=_as_int_list(display, "display"),
-                region=_as_region(region),
+                display=resolved_display,
+                region=resolved_region,
                 tool_name="Screenshot tool",
             )
         except Exception as e:

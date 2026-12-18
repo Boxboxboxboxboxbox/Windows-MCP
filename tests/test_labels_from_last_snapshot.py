@@ -171,7 +171,7 @@ def test_capture_without_ui_tree_keeps_the_labels(
     desktop: Desktop, tools: dict[str, Callable], tool: str, arguments: dict[str, object]
 ) -> None:
     desktop.tree.get_state.side_effect = [NOTEPAD_TREE]
-    snapshot = asyncio.run(tools["Snapshot"]())
+    snapshot = asyncio.run(tools["Snapshot"](use_ui_tree=True))
     assert '[#1] (530,350) button "Cancel"' in snapshot[0]
 
     asyncio.run(tools[tool](**arguments))
@@ -184,7 +184,7 @@ def test_screenshot_still_returns_its_own_capture(
     desktop: Desktop, tools: dict[str, Callable]
 ) -> None:
     desktop.tree.get_state.side_effect = [NOTEPAD_TREE]
-    asyncio.run(tools["Snapshot"]())
+    asyncio.run(tools["Snapshot"](use_ui_tree=True))
 
     screenshot = asyncio.run(tools["Screenshot"]())
 
@@ -195,7 +195,7 @@ def test_wait_for_keeps_the_labels_of_the_last_snapshot(
     desktop: Desktop, tools: dict[str, Callable]
 ) -> None:
     desktop.tree.get_state.side_effect = [NOTEPAD_TREE, NOTIFICATION_TREE]
-    snapshot = asyncio.run(tools["Snapshot"]())
+    snapshot = asyncio.run(tools["Snapshot"](use_ui_tree=True))
     assert '[#1] (530,350) button "Cancel"' in snapshot[0]
 
     waited = asyncio.run(
@@ -211,7 +211,7 @@ def test_scrape_with_dom_keeps_the_labels_of_the_last_snapshot(
     desktop: Desktop, tools: dict[str, Callable]
 ) -> None:
     desktop.tree.get_state.side_effect = [BROWSER_TREE, PAGE_TREE]
-    snapshot = asyncio.run(tools["Snapshot"]())
+    snapshot = asyncio.run(tools["Snapshot"](use_ui_tree=True))
     assert '[#1] (100,60) button "Refresh"' in snapshot[0]
 
     page = asyncio.run(tools["Scrape"](url="https://example.com", use_dom=True, use_sampling=False))
@@ -223,8 +223,8 @@ def test_scrape_with_dom_keeps_the_labels_of_the_last_snapshot(
 
 def test_each_snapshot_sets_the_labels(desktop: Desktop, tools: dict[str, Callable]) -> None:
     desktop.tree.get_state.side_effect = [NOTEPAD_TREE, NOTIFICATION_TREE]
-    asyncio.run(tools["Snapshot"]())
-    snapshot = asyncio.run(tools["Snapshot"]())
+    asyncio.run(tools["Snapshot"](use_ui_tree=True))
+    snapshot = asyncio.run(tools["Snapshot"](use_ui_tree=True))
     assert '[#1] (450,350) button "Save"' in snapshot[0]
 
     assert asyncio.run(tools["Click"](label=1)) == "Single left clicked at (450,350)."

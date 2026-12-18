@@ -22,6 +22,7 @@ from windows_mcp.infrastructure import (
     build_oauth_routes,
     validate_oauth_token,
     install_selfpipe_guard,
+    set_capture_defaults,
 )
 from click.core import ParameterSource
 from fastmcp import FastMCP
@@ -84,11 +85,14 @@ dialogs, and browser pages, through screenshots, the UI Automation tree, and rea
 and keyboard input. Prefer a shell, file, or API tool when one can do the job without the GUI.
 
 Workflow:
-- Screenshot first for fast visual context. Use Snapshot when you need element ids,
-  scrollable areas, or browser DOM text (use_dom=True); it is slower and its output is larger.
+- Screenshot first for fast visual context. Snapshot also skips the UI tree walk by default;
+  pass use_ui_tree=True when you need element ids, scrollable areas, or browser DOM text
+  (use_dom=True); it is slower and its output is larger.
 - Act with Click, Type, Scroll, or Move, by loc=[x, y] or label=<element id> from the last
-  Snapshot; use Shortcut for key combinations. Convert image pixels to screen coordinates with the scale and origin
+  Snapshot with use_ui_tree=True; use Shortcut for key combinations. Convert image pixels to screen coordinates with the scale and origin
   printed in the capture response.
+- Use Batch for several clicks, moves, typing, scrolls, keys or waits in one call: it returns a
+  short result per action and one screenshot at the end, and stops on the first error.
 - Use WaitFor instead of repeated Snapshots when waiting for text, a window, or an element.
 - Pass display=[i] or region=[l, t, r, b] to capture less and save tokens.
 - AI control lasts until released: call ControlStatus with release=true when the desktop
@@ -821,6 +825,7 @@ def serve(
     except (FileNotFoundError, ValueError) as exc:
         raise click.ClickException(str(exc))
     _control_config = cfg.control
+    set_capture_defaults(cfg.capture)
     _control_config.policy = _choose_value(
         ctx, "control_policy", control_policy, cfg.control.policy, "relaxed"
     )
