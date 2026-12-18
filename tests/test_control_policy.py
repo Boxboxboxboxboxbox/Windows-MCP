@@ -19,7 +19,16 @@ from windows_mcp.tools.control_policy import CLASSIFIED_TOOLS, MODES, requires_c
     "name,args,category",
     [
         (name, {}, "direct")
-        for name in ("Click", "Type", "Scroll", "Move", "Shortcut", "MultiSelect", "MultiEdit")
+        for name in (
+            "Click",
+            "Type",
+            "Scroll",
+            "Move",
+            "Shortcut",
+            "MultiSelect",
+            "MultiEdit",
+            "Batch",
+        )
     ]
     + [(name, {}, "possible") for name in ("PowerShell", "Notification")]
     + [

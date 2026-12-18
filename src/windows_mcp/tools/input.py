@@ -217,6 +217,130 @@ def _validate_wait_for_args(
     return normalized
 
 
+def do_click(
+    desktop: Any,
+    loc: list[int] | str | None = None,
+    label: int | None = None,
+    button: str = "left",
+    clicks: int = 1,
+) -> str:
+    """Click at loc or a UI label; shared by the Click tool and Batch."""
+    loc = _as_loc(loc)
+    if loc is None and label is None:
+        raise ValueError("Either loc or label must be provided.")
+    if clicks < 0:
+        raise ValueError("clicks must be 0 or more")
+    if label is not None:
+        loc = _resolve_label(desktop, label)
+    if len(loc) != 2:
+        raise ValueError("Location must be a list of exactly 2 integers [x, y]")
+    x, y = loc[0], loc[1]
+    warning = desktop.click(loc=loc, button=button, clicks=clicks)
+    num_clicks = {0: "Hover", 1: "Single", 2: "Double", 3: "Triple"}
+    answer = f"{num_clicks.get(clicks, f'{clicks}x')} {button} clicked at ({x},{y})."
+    return f"{answer} {warning}" if warning else answer
+
+
+def do_type(
+    desktop: Any,
+    text: str,
+    loc: list[int] | str | None = None,
+    label: int | None = None,
+    clear: bool | str = False,
+    caret_position: str = "idle",
+    press_enter: bool | str = False,
+) -> str:
+    """Type text at loc or a UI label; shared by the Type tool and Batch."""
+    loc = _as_loc(loc)
+    clear = _as_bool(clear, "clear")
+    press_enter = _as_bool(press_enter, "press_enter")
+    if loc is None and label is None:
+        raise ValueError("Either loc or label must be provided.")
+    if label is not None:
+        loc = _resolve_label(desktop, label)
+    if len(loc) != 2:
+        raise ValueError("Location must be a list of exactly 2 integers [x, y]")
+    x, y = loc[0], loc[1]
+    note = desktop.type(
+        loc=loc,
+        text=text,
+        caret_position=caret_position,
+        clear=clear,
+        press_enter=press_enter,
+    )
+    result = f"Typed {text} at ({x},{y})."
+    return f"{result} {note}" if isinstance(note, str) and note else result
+
+
+def do_scroll(
+    desktop: Any,
+    loc: list[int] | str | None = None,
+    label: int | None = None,
+    type: str = "vertical",
+    direction: str = "down",
+    wheel_times: int = 1,
+) -> str:
+    """Scroll at loc, a UI label or the cursor; shared by Scroll and Batch."""
+    loc = _as_loc(loc)
+    if label is not None:
+        loc = _resolve_label(desktop, label)
+    if loc and len(loc) != 2:
+        raise ValueError("Location must be a list of exactly 2 integers [x, y]")
+    desktop.scroll(loc, type, direction, wheel_times)
+    where = f"({loc[0]},{loc[1]})" if loc else "the current mouse position"
+    return f"Scrolled {type} {direction} by {wheel_times} wheel times at {where}."
+
+
+def do_move(
+    desktop: Any,
+    loc: list[int] | str | None = None,
+    label: int | None = None,
+    drag: bool | str = False,
+    from_loc: list[int] | str | None = None,
+    duration: float | int | str | None = None,
+) -> str:
+    """Move or drag the mouse; shared by the Move tool and Batch."""
+    loc = _as_loc(loc)
+    from_loc = _as_loc(from_loc)
+    drag = _as_bool(drag, "drag")
+    if loc is None and label is None:
+        raise ValueError("Either loc or label must be provided.")
+    if label is not None:
+        loc = _resolve_label(desktop, label)
+    if not isinstance(loc, list) or len(loc) != 2:
+        raise ValueError("loc must be a list of exactly 2 integers [x, y]")
+    if from_loc is not None and (not isinstance(from_loc, list) or len(from_loc) != 2):
+        raise ValueError("from_loc must be a list of exactly 2 integers [x, y]")
+    has_drag_only_options = any(value is not None for value in (from_loc, duration))
+    if has_drag_only_options and not drag:
+        raise ValueError("from_loc and duration require drag=True")
+    if drag:
+        loc = _as_point(loc, "loc")
+        if from_loc is not None:
+            from_loc = _as_point(from_loc, "from_loc")
+    x, y = loc[0], loc[1]
+    if drag:
+        result = desktop.drag(loc, from_loc=from_loc, duration=duration)
+        start_x, start_y = result["start"]
+        effective_duration = result["duration"]
+        if effective_duration is None:
+            return f"Dragged from ({start_x},{start_y}) to ({x},{y})."
+        return (
+            f"Dragged from ({start_x},{start_y}) to ({x},{y}) "
+            f"over {effective_duration:.3f} seconds."
+        )
+    desktop.move(loc)
+    return f"Moved the mouse pointer to ({x},{y})."
+
+
+def do_shortcut(desktop: Any, shortcut: str) -> str:
+    """Press a key combination; shared by Shortcut and Batch."""
+    if not isinstance(shortcut, str) or not shortcut.strip():
+        raise ValueError("shortcut must be a non-empty string")
+    desktop.shortcut(shortcut)
+    return f"Pressed {shortcut}."
+
+
 def register(
     mcp: Any,
     *,
@@ -247,24 +371,9 @@ def register(
         clicks: int = 1,
         ctx: Context = None,
     ) -> str:
-        desktop = get_desktop()
-        loc = _as_loc(loc)
-        if loc is None and label is None:
-            raise ValueError("Either loc or label must be provided.")
-        # For a negative count Desktop.click() made one left click, or no right or
-        # middle click, and the reply began with "None".
-        if clicks < 0:
-            raise ValueError("clicks must be 0 or more")
-        if label is not None:
-            loc = _resolve_label(desktop, label)
-        if len(loc) != 2:
-            raise ValueError("Location must be a list of exactly 2 integers [x, y]")
-        x, y = loc[0], loc[1]
-        warning = desktop.click(loc=loc, button=button, clicks=clicks)
-        num_clicks = {0: "Hover", 1: "Single", 2: "Double", 3: "Triple"}
-        answer = f"{num_clicks.get(clicks, f'{clicks}x')} {button} clicked at ({x},{y})."
-        # A click at a disabled window is dropped by Windows, so say what blocked it.
-        return f"{answer} {warning}" if warning else answer
+        return do_click(
+            get_desktop(), loc=loc, label=label, button=button, clicks=clicks
+        )
 
     @mcp.tool(
         name="Type",
@@ -287,26 +396,15 @@ def register(
         press_enter: bool | str = False,
         ctx: Context = None,
     ) -> str:
-        desktop = get_desktop()
-        loc = _as_loc(loc)
-        clear = _as_bool(clear, "clear")
-        press_enter = _as_bool(press_enter, "press_enter")
-        if loc is None and label is None:
-            raise ValueError("Either loc or label must be provided.")
-        if label is not None:
-            loc = _resolve_label(desktop, label)
-        if len(loc) != 2:
-            raise ValueError("Location must be a list of exactly 2 integers [x, y]")
-        x, y = loc[0], loc[1]
-        note = desktop.type(
-            loc=loc,
+        return do_type(
+            get_desktop(),
             text=text,
-            caret_position=caret_position,
+            loc=loc,
+            label=label,
             clear=clear,
+            caret_position=caret_position,
             press_enter=press_enter,
         )
-        result = f"Typed {text} at ({x},{y})."
-        return f"{result} {note}" if isinstance(note, str) and note else result
 
     @mcp.tool(
         name="Scroll",
@@ -328,17 +426,14 @@ def register(
         wheel_times: int = 1,
         ctx: Context = None,
     ) -> str:
-        desktop = get_desktop()
-        loc = _as_loc(loc)
-        if label is not None:
-            loc = _resolve_label(desktop, label)
-        if loc and len(loc) != 2:
-            raise ValueError("Location must be a list of exactly 2 integers [x, y]")
-        desktop.scroll(loc, type, direction, wheel_times)
-        # The conditional used to cover the whole message, so a scroll at the
-        # mouse position (loc=None) answered with an empty string.
-        where = f"({loc[0]},{loc[1]})" if loc else "the current mouse position"
-        return f"Scrolled {type} {direction} by {wheel_times} wheel times at {where}."
+        return do_scroll(
+            get_desktop(),
+            loc=loc,
+            label=label,
+            type=type,
+            direction=direction,
+            wheel_times=wheel_times,
+        )
 
     @mcp.tool(
         name="Move",
@@ -371,49 +466,14 @@ def register(
         duration: float | int | str | None = None,
         ctx: Context = None,
     ) -> str:
-        desktop = get_desktop()
-        loc = _as_loc(loc)
-        from_loc = _as_loc(from_loc)
-        drag = _as_bool(drag, "drag")
-        if loc is None and label is None:
-            raise ValueError("Either loc or label must be provided.")
-        if label is not None:
-            loc = _resolve_label(desktop, label)
-        if not isinstance(loc, list) or len(loc) != 2:
-            raise ValueError("loc must be a list of exactly 2 integers [x, y]")
-        if from_loc is not None and (not isinstance(from_loc, list) or len(from_loc) != 2):
-            raise ValueError("from_loc must be a list of exactly 2 integers [x, y]")
-        has_drag_only_options = any(
-            value is not None
-            for value in (
-                from_loc,
-                duration,
-            )
+        return do_move(
+            get_desktop(),
+            loc=loc,
+            label=label,
+            drag=drag,
+            from_loc=from_loc,
+            duration=duration,
         )
-        if has_drag_only_options and not drag:
-            raise ValueError("from_loc and duration require drag=True")
-        if drag:
-            loc = _as_point(loc, "loc")
-            if from_loc is not None:
-                from_loc = _as_point(from_loc, "from_loc")
-        x, y = loc[0], loc[1]
-        if drag:
-            result = desktop.drag(
-                loc,
-                from_loc=from_loc,
-                duration=duration,
-            )
-            start_x, start_y = result["start"]
-            effective_duration = result["duration"]
-            if effective_duration is None:
-                return f"Dragged from ({start_x},{start_y}) to ({x},{y})."
-            return (
-                f"Dragged from ({start_x},{start_y}) to ({x},{y}) "
-                f"over {effective_duration:.3f} seconds."
-            )
-        else:
-            desktop.move(loc)
-            return f"Moved the mouse pointer to ({x},{y})."
 
     @mcp.tool(
         name="Shortcut",
@@ -428,8 +488,7 @@ def register(
     )
     @with_analytics(get_analytics(), "Shortcut-Tool")
     def shortcut_tool(shortcut: str, ctx: Context = None):
-        get_desktop().shortcut(shortcut)
-        return f"Pressed {shortcut}."
+        return do_shortcut(get_desktop(), shortcut)
 
     @mcp.tool(
         name="Wait",

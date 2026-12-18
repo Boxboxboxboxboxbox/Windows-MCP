@@ -2,6 +2,7 @@
 
 from windows_mcp.tools import (
     app,
+    batch,
     clipboard,
     control_status,
     display,
@@ -26,6 +27,7 @@ _MODULES = [
     input,
     scrape,
     multi,
+    batch,
     clipboard,
     process,
     notification,
